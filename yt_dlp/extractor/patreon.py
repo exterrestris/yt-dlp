@@ -35,6 +35,9 @@ from ..utils.traversal import (
 
 
 class PatreonBaseIE(InfoExtractor):
+    _VALID_URL_PATH = None
+    _IS_CUSTOM_DOMAIN = 'is-custom-domain'
+
     @functools.cached_property
     def patreon_user_agent(self):
         # Patreon mobile UA yields higher res m3u8 for locked posts, but gives 401 if not logged-in
@@ -66,10 +69,42 @@ class PatreonBaseIE(InfoExtractor):
                 raise ExtractorError(f'Patreon said: {err_message}', expected=True)
             raise
 
+    @classmethod
+    def _get_url_path(cls, url):
+        return urllib.parse.urlunsplit(urllib.parse.urlsplit(url)._replace(scheme='', netloc=''))
+
+    @classmethod
+    def _match_valid_url_path(cls, url):
+        if cls._VALID_URL_PATH is False:
+            return None
+        # This does not use has/getattr intentionally - we want to know whether
+        # we have cached the regexp for *this* class, whereas getattr would also
+        # match the superclass
+        if '_VALID_URL_PATH_RE' not in cls.__dict__:
+            cls._VALID_URL_PATH_RE = tuple(map(re.compile, variadic(cls._VALID_URL_PATH)))
+        return next(filter(None, (regex.match(cls._get_url_path(url)) for regex in cls._VALID_URL_PATH_RE)), None)
+
+    @classmethod
+    def smuggle_custom_domain(cls, url):
+        return smuggle_url(url, {cls._IS_CUSTOM_DOMAIN: True})
+
+    @classmethod
+    def unsmuggle_custom_domain(cls, url):
+        url, smuggled_data = unsmuggle_url(url, default={cls._IS_CUSTOM_DOMAIN: False})
+
+        return (url, smuggled_data[cls._IS_CUSTOM_DOMAIN])
+
+    @classmethod
+    def suitable(cls, url):
+        url, is_custom_domain = cls.unsmuggle_custom_domain(url)
+
+        return super().suitable(url) or (is_custom_domain and cls._match_valid_url_path(url))
+
 
 class PatreonIE(PatreonBaseIE):
     IE_NAME = 'patreon'
     _VALID_URL = r'https?://(?:www\.)?patreon\.com/(?:creation\?hid=|(?:[^/?#]+/)?posts/(?:[\w-]+-)?)(?P<id>\d+)'
+    _VALID_URL_PATH = r'/posts/(?:[\w-]+-)?(?P<id>\d+)'
     _TESTS = [{
         # FIXME: Fails due to no description extracted
         'url': 'http://www.patreon.com/creation?hid=743933',
@@ -333,6 +368,35 @@ class PatreonIE(PatreonBaseIE):
             'timestamp': 1762101034,
             'upload_date': '20251102',
         },
+    }, {
+        # YouTube embed on Patreon custom domain
+        'url': 'https://kaiielle.com/posts/ted-lasso-pilot-156611354',
+        'info_dict': {
+            'id': 'uoM14IhAmRI',
+            'description': '',
+            'ext': 'mp4',
+            'title': 'Ted Lasso: Pilot [1x01] | Full-Length Watchalong Reaction',
+            'uploader': 'Watchalongs with KL',
+            'thumbnail': r're:^https?://.*$',
+            'uploader_url': r're:^https?://www.youtube.com/.*$',
+            'channel_url': 'https://www.youtube.com/channel/UC9wLvRHXc8bb9Ac8JTFtGnA',
+            'age_limit': 0,
+            'availability': 'unlisted',
+            'categories': ['Entertainment'],
+            'channel': 'Watchalongs with KL',
+            'channel_follower_count': int,
+            'channel_id': 'UC9wLvRHXc8bb9Ac8JTFtGnA',
+            'duration': 2247,
+            'live_status': 'not_live',
+            'media_type': 'video',
+            'playable_in_embed': True,
+            'tags': [],
+            'timestamp': 1777231698,
+            'upload_date': '20260426',
+            'uploader_id': 'md5:a246c07d187ba3d333dba116f55b8803',
+            'view_count': int,
+        },
+        'add_ie': ['Generic', 'Youtube'],
     }]
     _RETURN_TYPE = 'video'
     _HTTP_HEADERS = {
@@ -382,6 +446,10 @@ class PatreonIE(PatreonBaseIE):
         return info_dict
 
     def _get_video_id_from_url(self, url):
+        url, is_custom_domain = self.unsmuggle_custom_domain(url)
+
+        if is_custom_domain:
+            return self._match_valid_url_path(url).group('id')
         return self._match_id(url)
 
     def _real_extract(self, url):
@@ -583,6 +651,7 @@ class PatreonCampaignIE(PatreonBaseIE):
             (?:m|api/campaigns)/(?P<campaign_id>\d+)|
             (?:cw?/)?(?P<vanity>(?!creation[?/]|posts/|rss[?/])[\w-]+)
         )(?:/posts)?/?(?:$|[?#])'''
+    _VALID_URL_PATH = r'(?:/posts)?/?(?:$|[?#])'
     _TESTS = [{
         'url': 'https://www.patreon.com/dissonancepod/',
         'info_dict': {
@@ -683,6 +752,26 @@ class PatreonCampaignIE(PatreonBaseIE):
     }, {
         'url': 'https://www.patreon.com/api/campaigns/4243769',
         'only_matching': True,
+    }, {
+        'url': 'https://kaiielle.com/',
+        'info_dict': {
+            'title': 'Movies with KL',
+            'channel_url': 'https://kaiielle.com',
+            'id': '5457702',
+            'description': 'md5:780e2bf93206ddbd6556a5552de33f14',
+            'channel_id': '5457702',
+            'channel': 'Movies with KL',
+            'age_limit': 0,
+            'uploader_id': '43600254',
+            'uploader_url': 'https://www.patreon.com/kaiielle',
+            'uploader': 'Movies with KL',
+            'thumbnail': r're:^https?://.*$',
+        },
+        'playlist_mincount': 2000,
+        'params': {
+            'playlistend': 2,
+        },
+        'add_ie': ['Generic'],
     }]
 
     def _entries(self, campaign_id):
@@ -708,6 +797,15 @@ class PatreonCampaignIE(PatreonBaseIE):
                 break
 
     def _get_campaign_id_from_url(self, url):
+        url, is_custom_domain = self.unsmuggle_custom_domain(url)
+
+        if is_custom_domain:
+            generic = self._generic_id(url)
+            webpage = self._download_webpage(url, generic, headers={'User-Agent': self.patreon_user_agent})
+            json_ld = self._search_json_ld(webpage, generic, expected_type='ProfilePage')
+
+            return self._get_campaign_id_from_vanity(traverse_obj(json_ld, ('uploader_id', {str})))
+
         campaign_id, vanity = self._match_valid_url(url).group('campaign_id', 'vanity')
 
         if campaign_id is None:
@@ -763,117 +861,3 @@ class PatreonCampaignIE(PatreonBaseIE):
             'age_limit': 18 if traverse_obj(campaign_info, ('attributes', 'is_nsfw')) else 0,
             'thumbnail': url_or_none(traverse_obj(campaign_info, ('attributes', 'avatar_photo_url'))),
         }
-
-
-class PatreonBaseCustomDomainIE(PatreonBaseIE):
-    _VALID_URL = False
-    _VALID_URL_PATH = None
-    _IS_CUSTOM_DOMAIN = 'is-custom-domain'
-
-    @classmethod
-    def _get_url_path(cls, url):
-        return urllib.parse.urlunsplit(urllib.parse.urlsplit(url)._replace(scheme='', netloc=''))
-
-    @classmethod
-    def _match_valid_url_path(cls, url):
-        if cls._VALID_URL_PATH is False:
-            return None
-        # This does not use has/getattr intentionally - we want to know whether
-        # we have cached the regexp for *this* class, whereas getattr would also
-        # match the superclass
-        if '_VALID_URL_PATH_RE' not in cls.__dict__:
-            cls._VALID_URL_PATH_RE = tuple(map(re.compile, variadic(cls._VALID_URL_PATH)))
-        return next(filter(None, (regex.match(cls._get_url_path(url)) for regex in cls._VALID_URL_PATH_RE)), None)
-
-    @classmethod
-    def smuggle_custom_domain(cls, url):
-        return smuggle_url(url, {cls._IS_CUSTOM_DOMAIN: True})
-
-    @classmethod
-    def unsmuggle_custom_domain(cls, url):
-        url, smuggled_data = unsmuggle_url(url, default={cls._IS_CUSTOM_DOMAIN: False})
-
-        return (url, smuggled_data[cls._IS_CUSTOM_DOMAIN])
-
-    @classmethod
-    def suitable(cls, url):
-        url, is_custom_domain = cls.unsmuggle_custom_domain(url)
-
-        return super().suitable(url) or (is_custom_domain and cls._match_valid_url_path(url))
-
-
-class PatreonCustomDomainIE(PatreonBaseCustomDomainIE, PatreonIE):
-    IE_NAME = 'patreon:custom-domain'
-    _VALID_URL = [
-        r'https?://(?:www\.)?kaiielle\.com/posts/(?:[\w-]+-)?(?P<id>\d+)',
-    ]
-    _VALID_URL_PATH = r'/posts/(?:[\w-]+-)?(?P<id>\d+)'
-    _TESTS = [{
-        # YouTube embed on Patreon custom domain
-        'url': 'https://kaiielle.com/posts/ted-lasso-pilot-156611354',
-        'info_dict': {
-            'id': 'uoM14IhAmRI',
-            'description': '',
-            'ext': 'mp4',
-            'title': 'Ted Lasso: Pilot [1x01] | Full-Length Watchalong Reaction',
-            'uploader': 'Watchalongs with KL',
-            'thumbnail': r're:^https?://.*$',
-            'uploader_url': r're:^https?://www.youtube.com/.*$',
-            'channel_url': 'https://www.youtube.com/channel/UC9wLvRHXc8bb9Ac8JTFtGnA',
-            'age_limit': 0,
-            'availability': 'unlisted',
-            'categories': ['Entertainment'],
-            'channel': 'Watchalongs with KL',
-            'channel_follower_count': int,
-            'channel_id': 'UC9wLvRHXc8bb9Ac8JTFtGnA',
-            'duration': 2247,
-            'live_status': 'not_live',
-            'media_type': 'video',
-            'playable_in_embed': True,
-            'tags': [],
-            'timestamp': 1777231698,
-            'upload_date': '20260426',
-            'uploader_id': 'md5:a246c07d187ba3d333dba116f55b8803',
-            'view_count': int,
-        },
-    }]
-
-    def _get_video_id_from_url(self, url):
-        url, _ = self.unsmuggle_custom_domain(url)
-        return self._match_valid_url_path(url).group('id')
-
-
-class PatreonCustomDomainCampaignIE(PatreonBaseCustomDomainIE, PatreonCampaignIE):
-    IE_NAME = 'patreon:campaign:custom-domain'
-    _VALID_URL = [
-        r'https?://(?:www\.)?kaiielle\.com(?:/posts)?/?(?:$|[?#])',
-    ]
-    _VALID_URL_PATH = r'(?:/posts)?/?(?:$|[?#])'
-    _TESTS = [{
-        'url': 'https://kaiielle.com/',
-        'info_dict': {
-            'title': 'Movies with KL',
-            'channel_url': 'https://kaiielle.com',
-            'id': '5457702',
-            'description': 'md5:780e2bf93206ddbd6556a5552de33f14',
-            'channel_id': '5457702',
-            'channel': 'Movies with KL',
-            'age_limit': 0,
-            'uploader_id': '43600254',
-            'uploader_url': 'https://www.patreon.com/kaiielle',
-            'uploader': 'Movies with KL',
-            'thumbnail': r're:^https?://.*$',
-        },
-        'playlist_mincount': 2000,
-        'params': {
-            'playlistend': 2,
-        },
-    }]
-
-    def _get_campaign_id_from_url(self, url):
-        url, _ = self.unsmuggle_custom_domain(url)
-        generic = self._generic_id(url)
-        webpage = self._download_webpage(url, generic, headers={'User-Agent': self.patreon_user_agent})
-        json_ld = self._search_json_ld(webpage, generic, expected_type='ProfilePage')
-
-        return self._get_campaign_id_from_vanity(traverse_obj(json_ld, ('uploader_id', {str})))
