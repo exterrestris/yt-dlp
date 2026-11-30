@@ -35,8 +35,8 @@ from ..utils.traversal import (
 
 
 class PatreonBaseIE(InfoExtractor):
-    _VALID_URL_PATH = None
-    _IS_CUSTOM_DOMAIN = 'is-custom-domain'
+    _VALID_CUSTOM_DOMAIN_URL_PATH = None
+    _CUSTOM_DOMAIN = 'patreon-custom-domain'
 
     @functools.cached_property
     def patreon_user_agent(self):
@@ -70,41 +70,41 @@ class PatreonBaseIE(InfoExtractor):
             raise
 
     @classmethod
-    def _get_url_path(cls, url):
+    def _get_custom_domain_url_path(cls, url):
         return urllib.parse.urlunsplit(urllib.parse.urlsplit(url)._replace(scheme='', netloc=''))
 
     @classmethod
-    def _match_valid_url_path(cls, url):
-        if cls._VALID_URL_PATH is False:
+    def _match_valid_custom_domain_url_path(cls, url):
+        if cls._VALID_CUSTOM_DOMAIN_URL_PATH is False:
             return None
         # This does not use has/getattr intentionally - we want to know whether
         # we have cached the regexp for *this* class, whereas getattr would also
         # match the superclass
-        if '_VALID_URL_PATH_RE' not in cls.__dict__:
-            cls._VALID_URL_PATH_RE = tuple(map(re.compile, variadic(cls._VALID_URL_PATH)))
-        return next(filter(None, (regex.match(cls._get_url_path(url)) for regex in cls._VALID_URL_PATH_RE)), None)
+        if '_VALID_CUSTOM_DOMAIN_URL_PATH_RE' not in cls.__dict__:
+            cls._VALID_CUSTOM_DOMAIN_URL_PATH_RE = tuple(map(re.compile, variadic(cls._VALID_CUSTOM_DOMAIN_URL_PATH)))
+        return next(filter(None, (regex.match(cls._get_custom_domain_url_path(url)) for regex in cls._VALID_CUSTOM_DOMAIN_URL_PATH_RE)), None)
 
     @classmethod
     def smuggle_custom_domain(cls, url):
-        return smuggle_url(url, {cls._IS_CUSTOM_DOMAIN: True})
+        return smuggle_url(url, {cls._CUSTOM_DOMAIN: True})
 
     @classmethod
     def unsmuggle_custom_domain(cls, url):
-        url, smuggled_data = unsmuggle_url(url, default={cls._IS_CUSTOM_DOMAIN: False})
+        url, smuggled_data = unsmuggle_url(url, default={cls._CUSTOM_DOMAIN: False})
 
-        return (url, smuggled_data[cls._IS_CUSTOM_DOMAIN])
+        return (url, smuggled_data[cls._CUSTOM_DOMAIN])
 
     @classmethod
     def suitable(cls, url):
         url, is_custom_domain = cls.unsmuggle_custom_domain(url)
 
-        return super().suitable(url) or (is_custom_domain and cls._match_valid_url_path(url))
+        return super().suitable(url) or (is_custom_domain and cls._match_valid_custom_domain_url_path(url))
 
 
 class PatreonIE(PatreonBaseIE):
     IE_NAME = 'patreon'
     _VALID_URL = r'https?://(?:www\.)?patreon\.com/(?:creation\?hid=|(?:[^/?#]+/)?posts/(?:[\w-]+-)?)(?P<id>\d+)'
-    _VALID_URL_PATH = r'/posts/(?:[\w-]+-)?(?P<id>\d+)'
+    _VALID_CUSTOM_DOMAIN_URL_PATH = r'/posts/(?:[\w-]+-)?(?P<id>\d+)'
     _TESTS = [{
         # FIXME: Fails due to no description extracted
         'url': 'http://www.patreon.com/creation?hid=743933',
@@ -449,7 +449,7 @@ class PatreonIE(PatreonBaseIE):
         url, is_custom_domain = self.unsmuggle_custom_domain(url)
 
         if is_custom_domain:
-            return self._match_valid_url_path(url).group('id')
+            return self._match_valid_custom_domain_url_path(url).group('id')
         return self._match_id(url)
 
     def _real_extract(self, url):
@@ -651,7 +651,7 @@ class PatreonCampaignIE(PatreonBaseIE):
             (?:m|api/campaigns)/(?P<campaign_id>\d+)|
             (?:cw?/)?(?P<vanity>(?!creation[?/]|posts/|rss[?/])[\w-]+)
         )(?:/posts)?/?(?:$|[?#])'''
-    _VALID_URL_PATH = r'(?:/posts)?/?(?:$|[?#])'
+    _VALID_CUSTOM_DOMAIN_URL_PATH = r'(?:/posts)?/?(?:$|[?#])'
     _TESTS = [{
         'url': 'https://www.patreon.com/dissonancepod/',
         'info_dict': {
