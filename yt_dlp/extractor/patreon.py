@@ -774,7 +774,7 @@ class PatreonCampaignIE(PatreonBaseIE):
         'add_ie': ['Generic'],
     }]
 
-    def _entries(self, campaign_id):
+    def _entries(self, campaign_id, is_custom_domain):
         cursor = None
         params = {
             'fields[post]': 'patreon_url,url',
@@ -785,13 +785,17 @@ class PatreonCampaignIE(PatreonBaseIE):
         }
 
         for page in itertools.count(1):
-
             params.update({'page[cursor]': cursor} if cursor else {})
             posts_json = self._call_api('posts', campaign_id, query=params, note=f'Downloading posts page {page}')
 
             cursor = traverse_obj(posts_json, ('meta', 'pagination', 'cursors', 'next'))
-            for post_url in traverse_obj(posts_json, ('data', ..., 'attributes', 'patreon_url')):
-                yield self.url_result(urljoin('https://www.patreon.com/', post_url), PatreonIE)
+
+            if is_custom_domain:
+                for post_url in traverse_obj(posts_json, ('data', ..., 'attributes', 'url')):
+                    yield self.url_result(self.smuggle_custom_domain(post_url), PatreonIE)
+            else:
+                for post_url in traverse_obj(posts_json, ('data', ..., 'attributes', 'patreon_url')):
+                    yield self.url_result(urljoin('https://www.patreon.com/', post_url), PatreonIE)
 
             if cursor is None:
                 break
@@ -804,14 +808,14 @@ class PatreonCampaignIE(PatreonBaseIE):
             webpage = self._download_webpage(url, generic, headers={'User-Agent': self.patreon_user_agent})
             json_ld = self._search_json_ld(webpage, generic, expected_type='ProfilePage')
 
-            return self._get_campaign_id_from_vanity(traverse_obj(json_ld, ('uploader_id', {str})))
+            campaign_id = self._get_campaign_id_from_vanity(traverse_obj(json_ld, ('uploader_id', {str})))
+        else:
+            campaign_id, vanity = self._match_valid_url(url).group('campaign_id', 'vanity')
 
-        campaign_id, vanity = self._match_valid_url(url).group('campaign_id', 'vanity')
+            if campaign_id is None:
+                campaign_id = self._get_campaign_id_from_vanity(vanity)
 
-        if campaign_id is None:
-            return self._get_campaign_id_from_vanity(vanity)
-
-        return campaign_id
+        return campaign_id, is_custom_domain
 
     def _get_campaign_id_from_vanity(self, vanity):
         results = self._call_api('search', vanity, query={
@@ -824,7 +828,7 @@ class PatreonCampaignIE(PatreonBaseIE):
             'id', {trim_str(start='campaign_')}, filter, any, {require('campaign ID')}))
 
     def _real_extract(self, url):
-        campaign_id = self._get_campaign_id_from_url(url)
+        campaign_id, is_custom_domain = self._get_campaign_id_from_url(url)
 
         params = {
             'json-api-use-default-includes': 'false',
@@ -848,7 +852,7 @@ class PatreonCampaignIE(PatreonBaseIE):
             '_type': 'playlist',
             'id': campaign_id,
             'title': channel_name,
-            'entries': self._entries(campaign_id),
+            'entries': self._entries(campaign_id, is_custom_domain),
             'description': clean_html(traverse_obj(campaign_info, ('attributes', 'summary'))),
             'channel_url': traverse_obj(campaign_info, ('attributes', 'url')),
             'channel_follower_count': int_or_none(traverse_obj(campaign_info, ('attributes', 'patron_count'))),
