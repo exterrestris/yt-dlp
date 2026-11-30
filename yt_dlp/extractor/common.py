@@ -1764,7 +1764,7 @@ class InfoExtractor:
                     info.update(traverse_obj(e['mainEntity'] if is_type(e, 'ProfilePage') else e, {
                         'uploader': 'name',
                         'uploader_url': 'url',
-                        'uploader_id': 'alternateName'
+                        'uploader_id': 'alternateName',
                     }))
                     break
                 video = e.get('video')
