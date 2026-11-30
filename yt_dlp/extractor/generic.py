@@ -566,6 +566,56 @@ class GenericIE(InfoExtractor):
             'view_count': int,
         },
         'add_ie': ['Youtube'],
+    }, {
+        # Patreon custom domain - extraction handled by PatreonIE
+        'url': 'https://kaiielle.com/posts/ted-lasso-pilot-156611354',
+        'info_dict': {
+            'id': 'uoM14IhAmRI',
+            'description': '',
+            'ext': 'mp4',
+            'title': 'Ted Lasso: Pilot [1x01] | Full-Length Watchalong Reaction',
+            'uploader': 'Watchalongs with KL',
+            'thumbnail': r're:^https?://.*$',
+            'uploader_url': r're:^https?://www.youtube.com/.*$',
+            'channel_url': 'https://www.youtube.com/channel/UC9wLvRHXc8bb9Ac8JTFtGnA',
+            'age_limit': 0,
+            'availability': 'unlisted',
+            'categories': ['Entertainment'],
+            'channel': 'Watchalongs with KL',
+            'channel_follower_count': int,
+            'channel_id': 'UC9wLvRHXc8bb9Ac8JTFtGnA',
+            'duration': 2247,
+            'live_status': 'not_live',
+            'media_type': 'video',
+            'playable_in_embed': True,
+            'tags': [],
+            'timestamp': 1777231698,
+            'upload_date': '20260426',
+            'uploader_id': 'md5:a246c07d187ba3d333dba116f55b8803',
+            'view_count': int,
+        },
+        'add_ie': ['Patreon', 'Youtube'],
+    }, {
+        # Patreon custom domain - extraction handled by PatreonCampaignIE
+        'url': 'https://kaiielle.com/',
+        'info_dict': {
+            'title': 'Movies with KL',
+            'channel_url': 'https://kaiielle.com',
+            'id': '5457702',
+            'description': 'md5:780e2bf93206ddbd6556a5552de33f14',
+            'channel_id': '5457702',
+            'channel': 'Movies with KL',
+            'age_limit': 0,
+            'uploader_id': '43600254',
+            'uploader_url': 'https://www.patreon.com/kaiielle',
+            'uploader': 'Movies with KL',
+            'thumbnail': r're:^https?://.*$',
+        },
+        'playlist_mincount': 2000,
+        'params': {
+            'playlistend': 2,
+        },
+        'add_ie': ['Patreon'],
     }]
 
     def report_following_redirect(self, new_url):
